@@ -1,0 +1,91 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: true_code_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  migration:
+    build:
+      context: .
+      dockerfile: src/MigrationService/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=true_code_db;Username=postgres;Password=postgres"
+    restart: no
+
+  currency_updater:
+    build:
+      context: .
+      dockerfile: src/CurrencyUpdaterService/Dockerfile
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    environment:
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=true_code_db;Username=postgres;Password=postgres"
+    restart: always
+
+  user_api:
+    build:
+      context: .
+      dockerfile: src/UserAPI/Dockerfile
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    ports:
+      - "5001:8080"
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=true_code_db;Username=postgres;Password=postgres"
+      JwtSettings__SecretKey: "super-secret-key-at-least-32-characters-long!"
+      JwtSettings__Issuer: "TrueCodeTest"
+      JwtSettings__Audience: "TrueCodeTest"
+    restart: always
+
+  finance_api:
+    build:
+      context: .
+      dockerfile: src/FinanceAPI/Dockerfile
+    depends_on:
+      migration:
+        condition: service_completed_successfully
+    ports:
+      - "5002:8080"
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=true_code_db;Username=postgres;Password=postgres"
+      JwtSettings__SecretKey: "super-secret-key-at-least-32-characters-long!"
+      JwtSettings__Issuer: "TrueCodeTest"
+      JwtSettings__Audience: "TrueCodeTest"
+    restart: always
+
+  api_gateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/Dockerfile
+    depends_on:
+      - user_api
+      - finance_api
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_URLS: "http://+:8080"
+      JwtSettings__SecretKey: "super-secret-key-at-least-32-characters-long!"
+      JwtSettings__Issuer: "TrueCodeTest"
+      JwtSettings__Audience: "TrueCodeTest"
+    restart: always
+
+volumes:
+  postgres_data:
